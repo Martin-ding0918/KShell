@@ -3,6 +3,15 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 记录格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。Alpha 阶段 API 与存储格式可能调整。
 
+## [0.1.1] - 2026-11-29
+
+### 变更
+- 正式版构建与发布迁移到 GitHub Actions：CI 用仓库 Secrets 中的主控签名密钥构建
+  `assemblePublicRelease`，在 runner 上校验 APK 证书 SHA-256 必须为
+  `4afedb37…fd26b5d`（防止悄悄退回调试签名），打 `v*` 标签时自动创建 Release 并附
+  APK 与 `.sha256`。`pull_request` 事件跳过全部签名步骤。
+- 本机构建路径保持不变，`build-release.ps1` 仍可用于离线或应急构建。
+
 ## [0.1.0] - 2026-11-27
 
 ### 变更
