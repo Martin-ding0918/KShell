@@ -27,6 +27,12 @@ cd apps/mobile && npm start                  # Metro（调试包热更新）
 `ORG_GRADLE_PROJECT_ZS_STORE_PASSWORD` 传入，不把口令写进命令参数或仓库。
 没有正式密钥时构建会失败，不回退到调试签名。后续升级必须继续使用相同的密钥。
 
+CI 使用同一套变量：`.github/workflows/android.yml` 在 push / tag / 手动触发时把
+`KSHELL_KEYSTORE_BASE64` 解码到 `$RUNNER_TEMP/signing/`，再以
+`ORG_GRADLE_PROJECT_ZS_*` 注入（与本地脚本等价），构建后校验 APK 证书 SHA-256 必须为
+`4afedb37…fd26b5d`，否则失败——这道检查专门防止悄悄退回 debug 签名。`pull_request`
+事件跳过全部签名步骤。打 `v*` tag 时自动创建/更新 Release，附 APK 与 `.sha256`。
+
 当前仅构建公开版 `io.github.martinding0918.kshell`。正式包位于
 `apps/mobile/android/app/build/outputs/apk/public/release/`，文件名为
 `KShell-<版本>-arm64-v8a-publicRelease.apk`。
