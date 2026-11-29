@@ -3,6 +3,11 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 记录格式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。Alpha 阶段 API 与存储格式可能调整。
 
+## [0.1.2] - 2026-11-29
+
+### 变更
+- 焕新应用图标：采用深炭灰底色（`#111316`）与三段渐变圆角胶囊构成的极简 `>_` 终端提示符设计，新增矢量源稿 `assets/icon.svg`、重写 `scripts/gen-icon.py` 生成脚本，并同步更新全部 Android 自适应 / 传统 mipmap 图标与 `assets/icon-512.png`。
+
 ## [0.1.1] - 2026-11-29
 
 ### 变更

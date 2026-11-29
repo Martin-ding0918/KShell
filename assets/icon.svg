@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#171A1F" />
+      <stop offset="100%" stop-color="#0F1115" />
+    </linearGradient>
+    <linearGradient id="armTop" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5575FF" />
+      <stop offset="100%" stop-color="#7645F7" />
+    </linearGradient>
+    <linearGradient id="armBottom" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#2BD7FF" />
+      <stop offset="100%" stop-color="#147EFF" />
+    </linearGradient>
+    <linearGradient id="cursor" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#49FFA8" />
+      <stop offset="100%" stop-color="#00BE8F" />
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="224" fill="url(#bg)" />
+  <line
+    x1="280" y1="306" x2="492" y2="500"
+    stroke="url(#armTop)" stroke-width="136" stroke-linecap="round"
+  />
+  <line
+    x1="492" y1="500" x2="280" y2="694"
+    stroke="url(#armBottom)" stroke-width="136" stroke-linecap="round"
+  />
+  <line
+    x1="564" y1="694" x2="758" y2="694"
+    stroke="url(#cursor)" stroke-width="136" stroke-linecap="round"
+  />
+</svg>

@@ -54,6 +54,7 @@ cd apps/mobile && npm start                  # Metro（开发时 JS 热载）
   应用背景色另需同步 `android/app/src/main/res/values{,-night}/colors.xml`
 - 屏幕组件单文件置于 `src/screens/`；简单导航用 App.tsx 内栈状态，引入 react-navigation 前先讨论
 - 测试随代码同提交；`packages/*/test/*.test.ts` 由根 vitest 收集
+- 变更日志：后续每次用户可见变更都需同步更新 `CHANGELOG.md`（未发版可先记在 `## [Unreleased]`；推进 `main` 触发 CI / Telegram 推送或打 tag 发版时，通过 `scripts/bump-version.mjs` 同步版本号并将段落标题改为对应的 `## [<versionName>] - YYYY-MM-DD`，确保工作流按 `build.gradle` 的 `versionName` 提取到最新说明）
 - 提交信息：中文、祈使句概述 + 空行 + 详情（参照 `git log`）
 
 ## 发布检查单（每次发版）

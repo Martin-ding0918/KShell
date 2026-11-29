@@ -92,8 +92,8 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         resConfigs "zh-rCN", "zh-rTW", "en"
-        versionCode 50
-        versionName "0.1.1"
+        versionCode 51
+        versionName "0.1.2"
         manifestPlaceholders = [allowCleartextTraffic: "false"]
     }
 
