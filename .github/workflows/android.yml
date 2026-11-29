@@ -249,18 +249,23 @@ jobs:
 
           # 2) 回退：上一个 tag 到 HEAD 的提交标题（排除 ci/docs/chore 噪声）
           if [ ! -s "$OUT" ]; then
-            PREV=$(git describe --tags --abbrev=0 --exclude="$(git describe --tags --abbrev=0 2>/dev/null || echo '')" 2>/dev/null || true)
-            if [ -z "$PREV" ]; then
-              PREV=$(git tag --sort=-v:refname | grep -v "^${GITHUB_REF_NAME}$" | head -1)
-            fi
+            PREV=$(git tag --sort=-v:refname | grep -v "^${GITHUB_REF_NAME}$" | head -1)
             if [ -n "$PREV" ]; then
               git log "$PREV"..HEAD --no-merges --pretty='- %s' \
                 | grep -viE '^- (ci|docs|chore|test)(\(|:)' > "$OUT" || true
               echo "source=commits:$PREV..HEAD" >> "$GITHUB_OUTPUT"
-            else
+            fi
+            # 过滤后为空（例如全是 ci/docs 提交）时再退一步，避免消息里空白
+            if [ ! -s "$OUT" ]; then
               git log -10 --no-merges --pretty='- %s' > "$OUT"
               echo "source=commits:last10" >> "$GITHUB_OUTPUT"
             fi
+          fi
+
+          # 极端情况仍为空时给明确占位
+          if [ ! -s "$OUT" ]; then
+            echo "- 详见 CHANGELOG.md 或 Release 说明" > "$OUT"
+            echo "source=placeholder" >> "$GITHUB_OUTPUT"
           fi
 
           # 3) Telegram 单条消息上限 4096 字符，留出标题/大小/SHA 的空间
