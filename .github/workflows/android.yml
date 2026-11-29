@@ -296,38 +296,61 @@ jobs:
           echo "== summary =="
           cat "$OUT"
 
-      # 只推正式签名的 release APK（不推 debug）。消息里带 SHA-256，便于与
-      # releases/latest 的 .sha256 附件核对。
+      # 只推正式签名的 release APK（不推 debug），说明作为同一条消息的 caption。
       #
-      # 拆成两步：drone-telegram 的 document 分支只发文件、不读 message
-      # （源码里 NewDocument 从不设置 Caption），说明必须单独用文本消息发。
-      # 用 HTML 而非 Markdown：CHANGELOG 里的 ** ` ( ) 在 legacy Markdown 下
-      # 会因不成对而 400 失败；HTML 模式下只有 & < > 需要转义。
-      - name: Send build summary to Telegram
+      # 为什么不用 appleboy/telegram-action：它底层 drone-telegram 的 document
+      # 分支只调 NewDocument 并设 MessageThreadID，从不设置 Caption / ParseMode，
+      # 没法实现「文件 + 说明」，只能拆成两条消息。
+      # 这里直接调 Telegram Bot API 的 sendDocument，caption 上限 1024 字符
+      # （解析后计）；超长则自动降级为「文件 + 单独一条摘要」。
+      - name: Send APK with caption to Telegram
         if: github.event_name != 'pull_request' && steps.tgcheck.outputs.enabled == 'true'
-        uses: appleboy/telegram-action@v1.1.2
-        with:
-          to: ${{ secrets.TELEGRAM_TO }}
-          token: ${{ secrets.TELEGRAM_TOKEN }}
-          format: HTML
-          disable_web_page_preview: true
-          message: |
-            <b>KShell v${{ steps.changelog.outputs.version }} 构建完成</b>
+        env:
+          TG_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TG_TO: ${{ secrets.TELEGRAM_TO }}
+          APK_PATH: ${{ steps.tgapk.outputs.path }}
+          VER: ${{ steps.changelog.outputs.version }}
+          APK_NAME: ${{ steps.tgapk.outputs.name }}
+          APK_SIZE: ${{ steps.tgapk.outputs.size }}
+          APK_SHA: ${{ steps.tgapk.outputs.sha256 }}
+          SUMMARY: ${{ steps.changelog.outputs.html }}
+        run: |
+          CAP="$RUNNER_TEMP/caption.html"
+          {
+            printf '<b>KShell v%s 构建完成</b>\n\n' "$VER"
+            printf '<code>%s</code>\n' "$APK_NAME"
+            printf '大小 %s\n' "$APK_SIZE"
+            printf 'SHA-256 <code>%s</code>\n\n' "$APK_SHA"
+            printf '<b>更新内容</b>\n'
+            printf '%s\n' "$SUMMARY"
+          } > "$CAP"
 
-            <code>${{ steps.tgapk.outputs.name }}</code>
-            大小 ${{ steps.tgapk.outputs.size }}
-            SHA-256 <code>${{ steps.tgapk.outputs.sha256 }}</code>
-
-            <b>更新内容</b>
-            ${{ steps.changelog.outputs.html }}
-
-      - name: Send APK file to Telegram
-        if: github.event_name != 'pull_request' && steps.tgcheck.outputs.enabled == 'true'
-        uses: appleboy/telegram-action@v1.1.2
-        with:
-          to: ${{ secrets.TELEGRAM_TO }}
-          token: ${{ secrets.TELEGRAM_TOKEN }}
-          document: ${{ steps.tgapk.outputs.path }}
+          LEN=$(wc -c < "$CAP")
+          echo "caption size: $LEN bytes"
+          if [ "$LEN" -gt 3800 ]; then
+            echo "::warning::Caption too long (${LEN}B), sending file without caption"
+            curl -sS --fail-with-body \
+              -F "chat_id=$TG_TO" \
+              -F "document=@$APK_PATH" \
+              "https://api.telegram.org/bot$TG_TOKEN/sendDocument" > /dev/null
+            curl -sS --fail-with-body \
+              --data-urlencode "chat_id=$TG_TO" \
+              --data-urlencode "parse_mode=HTML" \
+              --data-urlencode "disable_web_page_preview=true" \
+              --data-urlencode "text@$CAP" \
+              "https://api.telegram.org/bot$TG_TOKEN/sendMessage" > /dev/null
+            echo "sent as file + separate message"
+          else
+            RESP=$(curl -sS --fail-with-body \
+              -F "chat_id=$TG_TO" \
+              -F "document=@$APK_PATH" \
+              -F "parse_mode=HTML" \
+              -F "caption=<$CAP" \
+              "https://api.telegram.org/bot$TG_TOKEN/sendDocument")
+            echo "$RESP" | head -c 300
+            echo ""
+            echo "sent as single message with caption"
+          fi
 
       - name: Publish GitHub Release on version tag
         if: github.event_name != 'pull_request' && startsWith(github.ref, 'refs/tags/v')
