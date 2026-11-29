@@ -236,7 +236,7 @@ jobs:
           # 1) CHANGELOG.md 中 "## [<ver>]" 到下一个 "## " 之间，去掉标题与空行
           if [ -f CHANGELOG.md ]; then
             awk -v ver="$VER" '
-              $0 ~ "^## \\[" ver "\\]" { inside=1; next }
+              index($0, "## [" ver "]") == 1 { inside=1; next }
               inside && /^## / { exit }
               inside { print }
             ' CHANGELOG.md | sed '/^[[:space:]]*$/d' > "$OUT.raw"
@@ -358,8 +358,41 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${GITHUB_REF_NAME}"
+          VER="${TAG#v}"
+          NOTES="$RUNNER_TEMP/release-notes.md"
+          : > "$NOTES"
+
+          # 优先提取 CHANGELOG.md 中对应版本段落（保留小节间空行，不做字数截断），
+          # 仅去掉首尾空行；末尾附 Full Changelog 对比链接。
+          if [ -f CHANGELOG.md ]; then
+            awk -v ver="$VER" '
+              index($0, "## [" ver "]") == 1 { inside=1; next }
+              inside && /^## / { exit }
+              inside { lines[++n] = $0 }
+              END {
+                start = 1
+                while (start <= n && lines[start] ~ /^[[:space:]]*$/) start++
+                end = n
+                while (end >= start && lines[end] ~ /^[[:space:]]*$/) end--
+                for (i = start; i <= end; i++) print lines[i]
+              }
+            ' CHANGELOG.md > "$NOTES"
+          fi
+
+          if [ -s "$NOTES" ]; then
+            PREV=$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)
+            if [ -n "$PREV" ]; then
+              printf '\n**Full Changelog**: https://github.com/%s/compare/%s...%s\n' \
+                "$GITHUB_REPOSITORY" "$PREV" "$TAG" >> "$NOTES"
+            fi
+          fi
+
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber
+          elif [ -s "$NOTES" ]; then
+            gh release create "$TAG" dist/* \
+              --title "KShell ${TAG}" \
+              --notes-file "$NOTES"
           else
             gh release create "$TAG" dist/* \
               --title "KShell ${TAG}" \
