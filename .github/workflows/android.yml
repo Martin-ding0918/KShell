@@ -3,6 +3,7 @@ name: android
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -12,12 +13,12 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -95,3 +96,110 @@ jobs:
           name: kshell-arm64-debug-apk
           path: apps/mobile/android/app/build/outputs/apk/public/debug/KShell-*-arm64-v8a-publicDebug.apk
           if-no-files-found: error
+
+      # ---------------------------------------------------------------
+      # 正式签名 Release 构建
+      #
+      # 只在 push 到 main / 打 v* tag / 手动触发时运行；PR 一律跳过
+      # （fork 的 PR 拿不到 secrets，且不应接触正式签名密钥）。
+      # 密钥以 base64 存在仓库 Secrets，构建时解码到临时目录，用完即弃。
+      # 口令经 ORG_GRADLE_PROJECT_* 注入，与本地 build-release.ps1 等价。
+      # ---------------------------------------------------------------
+      - name: Decode release keystore
+        if: github.event_name != 'pull_request'
+        env:
+          KEYSTORE_B64: ${{ secrets.KSHELL_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::KSHELL_KEYSTORE_BASE64 secret is not configured"
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/signing"
+          printf '%s' "$KEYSTORE_B64" | tr -d '\r\n ' | base64 --decode > "$RUNNER_TEMP/signing/kshell-release.p12"
+          chmod 600 "$RUNNER_TEMP/signing/kshell-release.p12"
+          echo "Keystore decoded ($(wc -c < "$RUNNER_TEMP/signing/kshell-release.p12") bytes)"
+
+      - name: Build ARM64 release APK (owner signing key)
+        if: github.event_name != 'pull_request'
+        working-directory: apps/mobile/android
+        env:
+          ORG_GRADLE_PROJECT_ZS_STORE_FILE: ${{ runner.temp }}/signing/kshell-release.p12
+          ORG_GRADLE_PROJECT_ZS_STORE_PASSWORD: ${{ secrets.KSHELL_KEYSTORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_ZS_KEY_ALIAS: ${{ secrets.KSHELL_KEY_ALIAS }}
+          ORG_GRADLE_PROJECT_ZS_KEY_PASSWORD: ${{ secrets.KSHELL_KEYSTORE_PASSWORD }}
+        run: ./gradlew assemblePublicRelease --no-daemon
+
+      - name: Verify release APK (cert / ABI / versionCode)
+        if: github.event_name != 'pull_request'
+        run: |
+          APK_DIR=apps/mobile/android/app/build/outputs/apk/public/release
+          APK_FILES=("$APK_DIR"/*.apk)
+          APK="${APK_FILES[0]}"
+          if [[ ${#APK_FILES[@]} != 1 || "$APK" != */KShell-*-arm64-v8a-publicRelease.apk || ! -f "$APK" ]]; then
+            echo "::error::Expected exactly one ARM64 release APK, got: ${APK_FILES[*]}"
+            exit 1
+          fi
+
+          ABIS=$(unzip -Z1 "$APK" | awk -F/ '$1 == "lib" && $3 ~ /\.so$/ {print $2}' | sort -u)
+          if [[ "$ABIS" != arm64-v8a ]]; then
+            echo "::error::Unexpected APK architectures: $ABIS"
+            exit 1
+          fi
+
+          # Ubuntu runner 的 SDK 路径：优先 ANDROID_HOME / ANDROID_SDK_ROOT，
+          # 否则用 setup-java 之后 runner 上默认的位置。
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}"
+          if [ ! -d "$SDK/build-tools" ]; then
+            SDK=$(dirname "$(dirname "$(command -v sdkmanager 2>/dev/null || echo /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager)")")
+          fi
+          APKSIGNER=$(find "$SDK/build-tools" -name apksigner -type f 2>/dev/null | sort | tail -1)
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::apksigner not found under $SDK/build-tools"
+            ls -la "$SDK" 2>/dev/null || true
+            exit 1
+          fi
+          echo "Using $APKSIGNER"
+
+          CERTS=$("$APKSIGNER" verify --print-certs "$APK")
+          echo "$CERTS"
+          # 必须是用主控密钥签的正式包，不能退回 debug 证书
+          EXPECTED="4afedb378988506dac7fd47ab5829257174c9e54fb2d6e377c64c9823fd26b5d"
+          if ! echo "$CERTS" | grep -qi "SHA-256 digest: $EXPECTED"; then
+            echo "::error::Release APK is not signed with the owner keystore (expected $EXPECTED)"
+            exit 1
+          fi
+          echo "Certificate OK"
+
+      - name: Upload release APK artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v6
+        with:
+          name: kshell-arm64-release-apk
+          path: |
+            apps/mobile/android/app/build/outputs/apk/public/release/KShell-*-arm64-v8a-publicRelease.apk
+          if-no-files-found: error
+
+      - name: Compute SHA-256 and stage release assets
+        if: github.event_name != 'pull_request'
+        run: |
+          APK=$(ls apps/mobile/android/app/build/outputs/apk/public/release/KShell-*-arm64-v8a-publicRelease.apk)
+          mkdir -p dist
+          cp "$APK" dist/
+          ( cd dist && sha256sum "$(basename "$APK")" > "$(basename "$APK").sha256" )
+          echo "== staged =="
+          ls -lh dist/
+          cat dist/*.sha256
+
+      - name: Publish GitHub Release on version tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* \
+              --title "KShell ${TAG}" \
+              --generate-notes
+          fi

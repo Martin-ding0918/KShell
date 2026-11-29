@@ -34,3 +34,15 @@ skills-lock.json
 
 # Local agent session state
 .zcode/
+
+# Android SDK path (machine-specific, regenerated per build machine)
+local.properties
+
+# Signing material — must never be committed; CI uses repository secrets.
+# The debug keystore is the well-known public RN debug key and is tracked on
+# purpose: assemblePublicDebug needs it on CI.
+*.jks
+*.p12
+signing-credential.*
+*.keystore
+!apps/mobile/android/app/debug.keystore
