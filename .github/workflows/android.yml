@@ -22,6 +22,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          # 需要完整历史与 tags：Telegram 消息里的更新摘要是从上一个 tag 到现在
+          # 的提交/CHANGELOG 段落生成的，浅克隆拿不到。
+          fetch-depth: 0
 
       - name: Setup Node
         uses: actions/setup-node@v5
@@ -217,6 +221,64 @@ jobs:
           echo "sha256=$SHA" >> "$GITHUB_OUTPUT"
           echo "size=$SIZE" >> "$GITHUB_OUTPUT"
 
+      # 更新摘要：优先 CHANGELOG 里当前版本的段落（人工写好的、面向用户的措辞），
+      # 缺失时回退到「上一个 tag 到 HEAD」的提交标题。输出写入文件以便多行传递。
+      - name: Build changelog summary
+        if: github.event_name != 'pull_request' && steps.tgcheck.outputs.enabled == 'true'
+        id: changelog
+        run: |
+          OUT="$RUNNER_TEMP/telegram-changelog.txt"
+          : > "$OUT"
+
+          VER=$(grep -m1 'versionName' apps/mobile/android/app/build.gradle | sed -E 's/.*"([^"]+)".*/\1/')
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+
+          # 1) CHANGELOG.md 中 "## [<ver>]" 到下一个 "## " 之间，去掉标题与空行
+          if [ -f CHANGELOG.md ]; then
+            awk -v ver="$VER" '
+              $0 ~ "^## \\[" ver "\\]" { inside=1; next }
+              inside && /^## / { exit }
+              inside { print }
+            ' CHANGELOG.md | sed '/^[[:space:]]*$/d' > "$OUT.raw"
+            if [ -s "$OUT.raw" ]; then
+              echo "source=changelog" >> "$GITHUB_OUTPUT"
+              cp "$OUT.raw" "$OUT"
+            fi
+            rm -f "$OUT.raw"
+          fi
+
+          # 2) 回退：上一个 tag 到 HEAD 的提交标题（排除 ci/docs/chore 噪声）
+          if [ ! -s "$OUT" ]; then
+            PREV=$(git describe --tags --abbrev=0 --exclude="$(git describe --tags --abbrev=0 2>/dev/null || echo '')" 2>/dev/null || true)
+            if [ -z "$PREV" ]; then
+              PREV=$(git tag --sort=-v:refname | grep -v "^${GITHUB_REF_NAME}$" | head -1)
+            fi
+            if [ -n "$PREV" ]; then
+              git log "$PREV"..HEAD --no-merges --pretty='- %s' \
+                | grep -viE '^- (ci|docs|chore|test)(\(|:)' > "$OUT" || true
+              echo "source=commits:$PREV..HEAD" >> "$GITHUB_OUTPUT"
+            else
+              git log -10 --no-merges --pretty='- %s' > "$OUT"
+              echo "source=commits:last10" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
+          # 3) Telegram 单条消息上限 4096 字符，留出标题/大小/SHA 的空间
+          if [ "$(wc -c < "$OUT")" -gt 2600 ]; then
+            head -c 2500 "$OUT" > "$OUT.cut"
+            printf '\n…（摘要过长，完整内容见 CHANGELOG 或 Release 说明）\n' >> "$OUT.cut"
+            mv "$OUT.cut" "$OUT"
+          fi
+
+          {
+            echo "text<<TGEOF"
+            cat "$OUT"
+            echo "TGEOF"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "== summary =="
+          cat "$OUT"
+
       # 只推正式签名的 release APK（不推 debug）。消息里带 SHA-256，便于与
       # releases/latest 的 .sha256 附件核对。
       - name: Send APK to Telegram
@@ -227,10 +289,13 @@ jobs:
           token: ${{ secrets.TELEGRAM_TOKEN }}
           document: ${{ steps.tgapk.outputs.path }}
           message: |
-            KShell 构建完成
+            KShell v${{ steps.changelog.outputs.version }} 构建完成
             ${{ steps.tgapk.outputs.name }}
             大小 ${{ steps.tgapk.outputs.size }}
             SHA-256 ${{ steps.tgapk.outputs.sha256 }}
+
+            更新内容：
+            ${{ steps.changelog.outputs.text }}
 
       - name: Publish GitHub Release on version tag
         if: github.event_name != 'pull_request' && startsWith(github.ref, 'refs/tags/v')
