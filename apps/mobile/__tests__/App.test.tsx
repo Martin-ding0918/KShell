@@ -695,7 +695,7 @@ test('ConsoleScreen intercepts hardware back for auth overlay and dismisses cove
   const {ConsoleScreen} = require('../src/screens/ConsoleScreen');
   const prevAppState = AppState.currentState;
   AppState.currentState = 'active';
-  let backHandler: (() => boolean) | null = null;
+  const backHandlerRef: {current: (() => boolean) | null} = {current: null};
 
   const machine = {
     id: 'm1',
@@ -724,8 +724,8 @@ test('ConsoleScreen intercepts hardware back for auth overlay and dismisses cove
           machine={machine}
           foreground={true}
           onBack={() => {}}
-          registerBackHandler={fn => {
-            backHandler = fn;
+          registerBackHandler={(fn: (() => boolean) | null) => {
+            backHandlerRef.current = fn;
           }}
           onOpenDownloads={() => {}}
         />
@@ -762,7 +762,7 @@ test('ConsoleScreen intercepts hardware back for auth overlay and dismisses cove
     expect(renderer.root.findAllByType(WebView)).toHaveLength(2);
     let handled = false;
     await ReactTestRenderer.act(async () => {
-      handled = backHandler?.() ?? false;
+      handled = backHandlerRef.current?.() ?? false;
     });
     expect(handled).toBe(true);
     expect(renderer.root.findAllByType(WebView)).toHaveLength(1);
