@@ -105,6 +105,28 @@ describe('WS_OBSERVER_PATCH_SOURCE', () => {
     expect(posted).toEqual([{source: 'zshell', type: 'ws-closed', detail: {code: 1006}}]);
   });
 
+  it('promotes an already-open replacement relay socket instead of falsely reporting ws-closed', () => {
+    const {WS, posted} = installWsObserver();
+    const first = new WS('wss://code-rc.kimi.com/ws?sid=dev-1&t=100');
+    first.emit('open');
+    first.emit('message', {data: JSON.stringify({pair_status: 'matched'})});
+    posted.length = 0;
+
+    // Silent reconnect opens a replacement socket for the same relay endpoint before the old one closes.
+    const second = new WS('wss://code-rc.kimi.com/ws?sid=dev-1&t=200');
+    second.emit('open');
+    expect(posted).toEqual([]);
+
+    // Closing the old primary must promote the open replacement and stay connected.
+    first.emit('close', {code: 1000});
+    expect(posted).toEqual([{source: 'zshell', type: 'ws-connected', detail: {}}]);
+
+    // Closing the promoted replacement then reports ws-closed normally.
+    posted.length = 0;
+    second.emit('close', {code: 1006});
+    expect(posted).toEqual([{source: 'zshell', type: 'ws-closed', detail: {code: 1006}}]);
+  });
+
   it('observes WebSocket(new URL(...)) and ignores chat text containing protocol words', () => {
     const {WS, posted} = installWsObserver('zcode.z.ai');
     const ws = new WS(new URL('wss://zcode.z.ai/ws'));

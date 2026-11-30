@@ -1,8 +1,9 @@
 import {Inflate} from 'pako';
 
 /**
- * Minimal dependency-free PNG decoder for QR screenshots: 8-bit depth,
- * color types 0/2/3/4/6, non-interlaced. Uses pako (pure JS) for IDAT
+ * Minimal dependency-free PNG decoder for QR screenshots and exported QR PNGs:
+ * 8-bit depth for color types 0/2/3/4/6 plus 1/2/4-bit depth for grayscale (0)
+ * and palette-indexed (3), non-interlaced. Uses pako (pure JS) for IDAT
  * inflate so it runs identically on Hermes and any future ArkTS host.
  */
 
@@ -41,6 +42,7 @@ export function decodePng(bytes: Uint8Array): RgbaImage | null {
   let pos = 8;
   let width = 0;
   let height = 0;
+  let bitDepth = 0;
   let colorType = -1;
   let palette: Uint8Array | null = null;
   let trns: Uint8Array | null = null;
@@ -64,10 +66,14 @@ export function decodePng(bytes: Uint8Array): RgbaImage | null {
       height =
         ((data[4] << 24) | (data[5] << 16) | (data[6] << 8) | data[7]) >>> 0;
       if (width === 0 || height === 0 || width * height > MAX_QR_IMAGE_PIXELS) return null;
-      const bitDepth = data[8];
+      bitDepth = data[8];
       colorType = data[9];
       const interlace = data[12];
-      if (bitDepth !== 8 || interlace !== 0 || CHANNELS[colorType] == null) {
+      const subByteAllowed = colorType === 0 || colorType === 3;
+      const validDepth =
+        bitDepth === 8 ||
+        (subByteAllowed && (bitDepth === 1 || bitDepth === 2 || bitDepth === 4));
+      if (!validDepth || interlace !== 0 || CHANNELS[colorType] == null) {
         return null;
       }
     } else if (type === 'PLTE') {
@@ -93,8 +99,9 @@ export function decodePng(bytes: Uint8Array): RgbaImage | null {
   }
 
   const channels = CHANNELS[colorType];
-  const bpp = channels;
-  const stride = width * channels;
+  const bpp = Math.max(1, Math.ceil((channels * bitDepth) / 8));
+  const stride = Math.ceil((width * channels * bitDepth) / 8);
+  const maxSample = (1 << bitDepth) - 1;
   const raw = new Uint8Array(height * (stride + 1));
   let written = 0;
   try {
@@ -153,8 +160,27 @@ export function decodePng(bytes: Uint8Array): RgbaImage | null {
 
     const rowPixelBase = y * width;
     for (let x = 0; x < width; x++) {
-      const o = x * channels;
       const q = (rowPixelBase + x) * 4;
+      if (bitDepth < 8) {
+        const bitPos = x * bitDepth;
+        const shift = 8 - bitDepth - (bitPos & 7);
+        const sample = (currRow[bitPos >> 3] >> shift) & maxSample;
+        if (colorType === 0) {
+          const v = Math.round((sample * 255) / maxSample);
+          rgba[q] = v;
+          rgba[q + 1] = v;
+          rgba[q + 2] = v;
+          rgba[q + 3] = 255;
+        } else {
+          if (sample * 3 + 2 >= palette!.length) return null;
+          rgba[q] = palette![sample * 3];
+          rgba[q + 1] = palette![sample * 3 + 1];
+          rgba[q + 2] = palette![sample * 3 + 2];
+          rgba[q + 3] = trns != null && sample < trns.length ? trns[sample] : 255;
+        }
+        continue;
+      }
+      const o = x * channels;
       switch (colorType) {
         case 0:
           rgba[q] = currRow[o];

@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Alert,
   AppState,
-  Clipboard,
   StyleSheet,
   Text,
   ToastAndroid,
@@ -44,6 +43,7 @@ import {Icon} from '../components/Icon';
 import {logDiag} from '../diagnostics';
 import {openInBrowser} from '../downloads';
 import {loadPrefs, notifications} from '../notifications';
+import {copyText} from '../privacyWindow';
 import {makeStyles, Palette, palettes, radius, useTheme} from '../theme';
 
 const kimiConsoleColors = {dark: palettes.dark.consoleBg, light: palettes.light.consoleBg};
@@ -210,7 +210,38 @@ export function ConsoleScreen({
   // True while the WebView's own load has failed (error page visible).
   const [loadFailed, setLoadFailed] = useState(false);
   const prefsRef = useRef(loadPrefs());
-  const url = useMemo(() => buildConsoleUrl(machine.credentials), [machine.credentials]);
+  const {
+    sid,
+    hash,
+    origin,
+    mid,
+    deviceName,
+    appVersion,
+    issuedAt,
+    kind,
+    source,
+    extraQuery,
+  } = machine.credentials;
+  // Depend on credential fields + reloadKey (not the credentials object identity)
+  // so deep-cloned records never spuriously reload keep-alive WebViews while full
+  // reconnects refresh the legacy ZCode timestamp.
+  const url = useMemo(
+    () =>
+      buildConsoleUrl({
+        sid,
+        hash,
+        origin,
+        mid,
+        deviceName,
+        appVersion,
+        issuedAt,
+        kind,
+        source,
+        extraQuery,
+      }),
+    [sid, hash, origin, mid, deviceName, appVersion, issuedAt, kind, source, extraQuery, reloadKey],
+  );
+  const currentUrlRef = useRef(url);
   // The WebView source must stay referentially stable: with keep-alive the
   // console stays mounted while App re-renders (registry copies make the
   // machine prop a fresh object each time), and a new source object would
@@ -391,6 +422,10 @@ export function ConsoleScreen({
   const [authCurrentHost, setAuthCurrentHost] = useState('');
   const [authCanGoBack, setAuthCanGoBack] = useState(false);
   const [authLoadProgress, setAuthLoadProgress] = useState(0);
+  const authWindowOpenRef = useRef(false);
+  authWindowOpenRef.current = authWindowUrl != null;
+  const authCanGoBackRef = useRef(false);
+  authCanGoBackRef.current = authCanGoBack;
   const closeAuthOverlay = useCallback(() => {
     setAuthWindowUrl(null);
     setAuthCurrentHost('');
@@ -408,12 +443,20 @@ export function ConsoleScreen({
   // Web-history back, shared by the system back handler and the merged ZCode
   // topbar's ‹ button (web back is distinct from back-to-list).
   const handleWebBack = useCallback(() => {
+    if (authWindowOpenRef.current) {
+      if (authCanGoBackRef.current && authWebViewRef.current != null) {
+        authWebViewRef.current.goBack();
+      } else {
+        closeAuthOverlay();
+      }
+      return true;
+    }
     if (canGoBackRef.current && webviewRef.current != null) {
       webviewRef.current.goBack();
       return true;
     }
     return false;
-  }, []);
+  }, [closeAuthOverlay]);
   const handleBridgeMessage = useCallback(
     (event: WebViewMessageEvent) => {
       const data = event.nativeEvent.data;
@@ -587,12 +630,39 @@ export function ConsoleScreen({
     }
     setCover('opening');
     canGoBackRef.current = false;
+    currentUrlRef.current = url;
     setReloadKey(k => k + 1);
-  }, [closeAuthOverlay]);
+  }, [closeAuthOverlay, url]);
   reloadRef.current = reload;
 
   const loadFailedRef = useRef(false);
   loadFailedRef.current = loadFailed;
+
+  // Non-console allowed hosts (e.g. external SSO/login domains) intentionally
+  // do not receive the native WebMessageListener bridge, so zshell:first-paint
+  // will never fire there. Dismiss the loading cover once the document finishes
+  // loading on such hosts so login pages are never blocked until the 15s timeout.
+  const dismissCoverIfNonConsole = useCallback(
+    (navUrl?: string) => {
+      if (loadFailedRef.current) return;
+      const candidate = navUrl && navUrl.length > 0 ? navUrl : currentUrlRef.current;
+      const host = httpsHostOf(candidate);
+      if (!host) return;
+      const isOfficialConsole =
+        (isKimi && KIMI_CONSOLE_HOST_RE.test(host)) ||
+        (isZcode && ZCODE_CONSOLE_HOST_RE.test(host));
+      if (isOfficialConsole) return;
+      setCover(current => {
+        if (current !== 'opening' && current !== 'reloading') {
+          return current;
+        }
+        attempt.current.firstPaintAt ??= performance.now();
+        logDiag('first-paint', 'non-console-fallback');
+        return 'hidden';
+      });
+    },
+    [isKimi, isZcode],
+  );
 
   useEffect(() => {
     logDiag('console-open', machine.name);
@@ -779,7 +849,7 @@ export function ConsoleScreen({
         </View>
         {failureReport !== '' && (
           <TouchableOpacity style={styles.diagCopyButton} accessibilityRole="button" onPress={() => {
-            Clipboard.setString(failureReport);
+            copyText(failureReport, false);
             ToastAndroid.show('已复制本次诊断', ToastAndroid.SHORT);
           }}>
             <Text style={styles.diagCopyText}>复制本次诊断</Text>
@@ -834,8 +904,14 @@ export function ConsoleScreen({
         downloadingMessage="已开始下载，可在 设置 → 下载管理 查看"
         onNavigationStateChange={(nav: WebViewNavigation) => {
           canGoBackRef.current = nav.canGoBack;
-          const url = typeof nav.url === 'string' ? nav.url : '';
-          observeLoginState(url);
+          const navUrl = typeof nav.url === 'string' ? nav.url : '';
+          if (navUrl.length > 0) {
+            currentUrlRef.current = navUrl;
+          }
+          observeLoginState(navUrl);
+          if (nav.loading === false) {
+            dismissCoverIfNonConsole(navUrl);
+          }
           // ZCode 合并顶栏的 ‹ 需要 canGoBack 决定置灰
           if (isZcode) {
             webviewRef.current?.injectJavaScript(
@@ -846,6 +922,9 @@ export function ConsoleScreen({
         onLoadStart={() => {
           attempt.current.loadStartedAt ??= performance.now();
           logDiag('page-load-start');
+        }}
+        onLoadEnd={() => {
+          dismissCoverIfNonConsole();
         }}
         onError={(e: WebViewErrorEvent) => {
           const {code} = e.nativeEvent;

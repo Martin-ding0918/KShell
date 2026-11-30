@@ -270,10 +270,13 @@ class ApkInstallerModule(private val reactContext: ReactApplicationContext) :
         }
         metas.removeAll { it.kind == KIND_UPDATE }
         dir.listFiles()?.forEach { if (it.name.endsWith(".apk")) it.delete() }
+        File(reactContext.cacheDir, "updates").listFiles()?.forEach {
+          if (it.isFile && it.name.endsWith(".apk")) it.delete()
+        }
+      } else {
+        // Only clear matching stale dead entries so unrelated failed downloads stay visible.
+        metas.removeAll { it.deadReason != null && (it.url == url || it.fileName == safeName) }
       }
-      // Stale watchdog-cancelled rows served their purpose once a new download
-      // starts; drop them so retrying doesn't leave duplicate failed entries.
-      metas.removeAll { it.deadReason != null }
       val id = try {
         dm.enqueue(request)
       } catch (e: Exception) {
@@ -581,6 +584,8 @@ class ApkInstallerModule(private val reactContext: ReactApplicationContext) :
       val safeName = sanitizeFileName(fileName).ifEmpty { "zshell-backup.txt" }
       val shareDir = File(reactContext.cacheDir, "share")
       shareDir.mkdirs()
+      // Remove previously shared temporary files so encrypted backups do not accumulate in cache.
+      shareDir.listFiles()?.forEach { if (it.isFile) it.delete() }
       val target = File(shareDir, safeName)
       target.writeText(text, Charsets.UTF_8)
       val uri =
@@ -684,9 +689,16 @@ class ApkInstallerModule(private val reactContext: ReactApplicationContext) :
         }
       }
       val stageDir = File(reactContext.cacheDir, "updates").canonicalFile
-      val stagedTarget = File(stageDir, name).canonicalFile
-      if (stagedTarget.parentFile == stageDir && stagedTarget.exists()) {
-        stagedTarget.delete()
+      val basePrefix = "${name.removeSuffix(".apk")}-"
+      stageDir.listFiles()?.forEach { candidate ->
+        val canonicalCandidate = candidate.canonicalFile
+        if (canonicalCandidate.parentFile == stageDir &&
+            canonicalCandidate.isFile &&
+            (canonicalCandidate.name == name ||
+                (canonicalCandidate.name.startsWith(basePrefix) &&
+                    canonicalCandidate.name.endsWith(".apk")))) {
+          canonicalCandidate.delete()
+        }
       }
       // Fallback for files whose record is already gone (canonical boundary check).
       val dir = reactContext.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: return
@@ -763,9 +775,18 @@ class ApkInstallerModule(private val reactContext: ReactApplicationContext) :
         return Pair(null, "无法准备私有校验目录")
       }
       val canonicalStageDir = stageDir.canonicalFile
-      canonicalStageDir.listFiles()?.forEach { it.delete() }
+      val now = System.currentTimeMillis()
+      // Keep recently staged copies alive briefly so an active PackageInstaller
+      // session is never broken by a concurrent/repeated tap on "安装".
+      canonicalStageDir.listFiles()?.forEach { existing ->
+        if (existing.isFile && now - existing.lastModified() > STAGED_APK_TTL_MS) {
+          existing.delete()
+        }
+      }
       val safeName = sanitizeFileName(canonicalSource.name)
-      val target = File(canonicalStageDir, safeName)
+      val base = safeName.removeSuffix(".apk").take(60)
+      val stagedName = "$base-$now.apk"
+      val target = File(canonicalStageDir, stagedName)
       if (target.canonicalFile.parentFile != canonicalStageDir) {
         return Pair(null, "安装包路径无效")
       }
@@ -966,6 +987,8 @@ class ApkInstallerModule(private val reactContext: ReactApplicationContext) :
     /** Stall watchdog: cancel a pending/running download with no byte
      * progress for this long (checked whenever any screen polls the list). */
     private const val STALL_MS = 2 * 60 * 1000L
+    /** Retention window for staged APKs handed off to the async system installer. */
+    private const val STAGED_APK_TTL_MS = 5 * 60 * 1000L
 
     /** Strip path separators / reserved chars / dot-traversal; keep it short and safe. */
     private fun sanitizeFileName(name: String): String {

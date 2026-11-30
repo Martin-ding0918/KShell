@@ -111,7 +111,8 @@ function parseMachineIdNumber(id: string): number {
   return Number.isSafeInteger(n) && n < Number.MAX_SAFE_INTEGER ? n : 0;
 }
 
-function defaultName(creds: PairingCredentials): string {  if (creds.kind === 'kimi') {
+function defaultName(creds: PairingCredentials): string {
+  if (creds.kind === 'kimi') {
     // Kimi links carry no device name — label the product source plus an
     // id prefix so multiple devices of one account stay distinguishable.
     return `${hostLabel(creds)} ${creds.sid.slice(0, 8)}`;
@@ -124,6 +125,10 @@ function defaultName(creds: PairingCredentials): string {  if (creds.kind === 'k
   } catch {
     return creds.origin;
   }
+}
+
+function cloneRecord(m: MachineRecord): MachineRecord {
+  return {...m, credentials: {...m.credentials}};
 }
 
 export class MachineRegistry {
@@ -218,7 +223,7 @@ export class MachineRegistry {
   toJSON(): MachineRegistryData {
     return {
       version: 1,
-      machines: this.data.machines.map(m => ({...m})),
+      machines: this.data.machines.map(cloneRecord),
       nextSortOrder: this.data.nextSortOrder,
       nextId: this.data.nextId,
     };
@@ -261,7 +266,7 @@ export class MachineRegistry {
     if (existing != null) {
       existing.credentials = creds;
       existing.lastUsedAt = this.now();
-      return {ok: true, record: {...existing}, updatedExisting: true};
+      return {ok: true, record: cloneRecord(existing), updatedExisting: true};
     }
     const record: MachineRecord = {
       id: `m${this.data.nextId}`,
@@ -274,12 +279,12 @@ export class MachineRegistry {
     };
     this.data.nextId++;
     this.data.machines.push(record);
-    return {ok: true, record: {...record}, updatedExisting: false};
+    return {ok: true, record: cloneRecord(record), updatedExisting: false};
   }
 
   get(id: string): MachineRecord | null {
     const m = this.data.machines.find(x => x.id === id);
-    return m == null ? null : {...m};
+    return m == null ? null : cloneRecord(m);
   }
 
   rename(id: string, name: string): boolean {
@@ -433,7 +438,7 @@ export class MachineRegistry {
         }
         return a.sortOrder - b.sortOrder;
       })
-      .map(m => ({...m}));
+      .map(cloneRecord);
   }
 
   get size(): number {

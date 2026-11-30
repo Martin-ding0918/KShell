@@ -1,7 +1,6 @@
 import React from 'react';
 import {
   AppState,
-  Clipboard,
   Linking,
   Platform,
   StyleSheet,
@@ -33,7 +32,7 @@ import {
 import {LegalDoc, OSS_LICENSES, PRIVACY_POLICY, USER_AGREEMENT} from '../../legal';
 import {AppPrefs, loadPrefs, savePrefs} from '../../notifications';
 import {PatternPad} from '../../PatternPad';
-import {privacyWindow} from '../../privacyWindow';
+import {copyText, privacyWindow} from '../../privacyWindow';
 import {clearLockAttempts} from '../../storage';
 import {makeStyles, radius, useTheme} from '../../theme';
 import {PROJECT_PAGE} from '../../updater';
@@ -176,6 +175,7 @@ export function VerifyCard({
 
 interface LockPanelProps {
   lock: LockConfig;
+  lockRef: React.MutableRefObject<LockConfig>;
   enabledNames: string[];
   onlyBiometric: boolean;
   biometricAvailable: boolean;
@@ -199,6 +199,7 @@ interface LockPanelProps {
 export function LockSettingsPanel(props: LockPanelProps) {
   const {
     lock,
+    lockRef,
     enabledNames,
     onlyBiometric,
     biometricAvailable,
@@ -261,7 +262,7 @@ export function LockSettingsPanel(props: LockPanelProps) {
                   const ok = await biometricAuth.prompt('验证通过后开启生物识别');
                   if (!mountedRef.current || !unlockedRef.current) return;
                   if (ok && AppState.currentState === 'active') {
-                    onSaveLock(setBiometric(lock, true));
+                    onSaveLock(setBiometric(lockRef.current, true));
                   } else if (!ok) {
                     setError('验证未通过，未开启生物识别');
                   }
@@ -553,6 +554,7 @@ export function PrivacySettingsPanel({
 interface BackupPanelProps {
   lock: LockConfig;
   backupMode: 'export' | 'restore' | null;
+  backupBusy: 'export' | 'restore' | null;
   setBackupMode: (m: 'export' | 'restore' | null) => void;
   backupPass: string;
   setBackupPass: (v: string) => void;
@@ -576,6 +578,7 @@ export function BackupSettingsPanel(props: BackupPanelProps) {
   const {
     lock,
     backupMode,
+    backupBusy,
     setBackupMode,
     backupPass,
     setBackupPass,
@@ -642,19 +645,27 @@ export function BackupSettingsPanel(props: BackupPanelProps) {
             </Text>
             <SecretInput
               placeholder="备份口令"
+              editable={backupBusy == null}
               value={backupPass}
               onChangeText={setBackupPass}
             />
             <SecretInput
               placeholder="再输入一次"
+              editable={backupBusy == null}
               value={backupPass2}
               onChangeText={setBackupPass2}
             />
-            <TouchableOpacity style={styles.primaryButton} onPress={doExportBackup}>
-              <Text style={styles.primaryButtonText}>生成备份</Text>
+            <TouchableOpacity
+              style={[styles.primaryButton, backupBusy != null && styles.buttonDisabled]}
+              disabled={backupBusy != null}
+              onPress={doExportBackup}>
+              <Text style={styles.primaryButtonText}>
+                {backupBusy === 'export' ? '加密中…' : '生成备份'}
+              </Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.cancelLink}
+              disabled={backupBusy != null}
               onPress={() => {
                 setBackupMode(null);
                 setError(null);
@@ -674,19 +685,27 @@ export function BackupSettingsPanel(props: BackupPanelProps) {
               placeholder="ZSBK2.……"
               placeholderTextColor={colors.textFaint}
               multiline
+              editable={backupBusy == null}
               value={restoreBlob}
               onChangeText={setRestoreBlob}
             />
             <SecretInput
               placeholder="备份口令"
+              editable={backupBusy == null}
               value={restorePass}
               onChangeText={setRestorePass}
             />
-            <TouchableOpacity style={styles.primaryButton} onPress={doRestoreBackup}>
-              <Text style={styles.primaryButtonText}>恢复</Text>
+            <TouchableOpacity
+              style={[styles.primaryButton, backupBusy != null && styles.buttonDisabled]}
+              disabled={backupBusy != null}
+              onPress={doRestoreBackup}>
+              <Text style={styles.primaryButtonText}>
+                {backupBusy === 'restore' ? '解密中…' : '恢复'}
+              </Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.cancelLink}
+              disabled={backupBusy != null}
               onPress={() => {
                 setBackupMode(null);
                 setError(null);
@@ -939,7 +958,7 @@ export function UpdateSettingsPanel({
                   </TouchableOpacity>
                   <TouchableOpacity
                     style={styles.rowButton}
-                    onPress={() => Clipboard.setString(update.release.apkUrl)}>
+                    onPress={() => copyText(update.release.apkUrl, false)}>
                     <Text style={styles.rowButtonText}>复制链接</Text>
                   </TouchableOpacity>
                 </View>
@@ -1054,6 +1073,9 @@ const usePanelStyles = makeStyles(colors => ({
     paddingVertical: 13,
     paddingHorizontal: 18,
     alignItems: 'center',
+  },
+  buttonDisabled: {
+    backgroundColor: colors.accentDim,
   },
   primaryButtonText: {color: colors.onAccent, fontSize: 14, fontWeight: '600'},
   secondaryButton: {

@@ -44,14 +44,27 @@ export function ScanScreen({onBack, onResult, onDone}: ScanScreenProps) {
   const styles = useStyles();
   const [status, setStatus] = useState<{text: string; error: boolean} | null>(null);
   const handling = useRef(false);
+  const mountedRef = useRef(true);
+  const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scanLineY = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.CAMERA).then(
-      result => {
+    mountedRef.current = true;
+    PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.CAMERA)
+      .then(result => {
+        if (!mountedRef.current) return;
         setPermission(result === PermissionsAndroid.RESULTS.GRANTED ? 'granted' : 'denied');
-      },
-    );
+      })
+      .catch(() => {
+        if (mountedRef.current) setPermission('denied');
+      });
+    return () => {
+      mountedRef.current = false;
+      if (resetTimerRef.current != null) {
+        clearTimeout(resetTimerRef.current);
+        resetTimerRef.current = null;
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -85,7 +98,11 @@ export function ScanScreen({onBack, onResult, onDone}: ScanScreenProps) {
       onDone(outcome);
     } else {
       setStatus({text: REASON_TEXT[outcome.reason ?? ''] ?? '无法识别的二维码', error: true});
-      setTimeout(() => {
+      if (resetTimerRef.current != null) {
+        clearTimeout(resetTimerRef.current);
+      }
+      resetTimerRef.current = setTimeout(() => {
+        resetTimerRef.current = null;
         handling.current = false;
       }, 1500);
     }
@@ -96,16 +113,24 @@ export function ScanScreen({onBack, onResult, onDone}: ScanScreenProps) {
     handling.current = true;
     setStatus({text: '正在识别图片…', error: false});
     try {
-      const url = await pickAndDecodeQr();
-      if (url == null) {
+      const result = await pickAndDecodeQr();
+      if (!mountedRef.current) return;
+      if (result.status === 'cancelled') {
+        setStatus(null);
+        handling.current = false;
+        return;
+      }
+      if (result.status === 'not-found') {
         setStatus({text: '未在图片中找到二维码', error: true});
         handling.current = false;
         return;
       }
       handling.current = false;
-      handleUrl(url);
+      handleUrl(result.value);
     } catch {
-      setStatus({text: '读取图片失败', error: true});
+      if (mountedRef.current) {
+        setStatus({text: '读取图片失败', error: true});
+      }
       handling.current = false;
     }
   };

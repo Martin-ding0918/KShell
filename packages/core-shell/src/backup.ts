@@ -147,9 +147,13 @@ export function encryptBackupWithKeys(
   payloadJson: string,
   keys: BackupKeys,
   salt: Uint8Array,
+  iterations: number = BACKUP_ITERATIONS,
 ): string {
   if (salt.length !== SALT_LEN) {
     throw new Error('salt too short');
+  }
+  if (!Number.isInteger(iterations) || iterations < BACKUP_ITERATIONS || iterations > MAX_ITERATIONS) {
+    throw new Error('invalid iterations');
   }
   const {encKey, macKey} = keys;
   const plain = utf8Encode(payloadJson);
@@ -158,7 +162,7 @@ export function encryptBackupWithKeys(
   for (let i = 0; i < plain.length; i++) {
     ct[i] = plain[i] ^ ks[i];
   }
-  const header = `ZSBK2.${BACKUP_ITERATIONS}.${bytesToBase64(salt)}`;
+  const header = `ZSBK2.${iterations}.${bytesToBase64(salt)}`;
   const tag = hmacSha256(macKey, concat(utf8Encode(header), ct));
   return `${header}.${bytesToBase64(ct)}.${bytesToBase64(tag)}`;
 }
@@ -201,7 +205,8 @@ export function decryptBackupWithKeys(
 }
 
 function utf8Decode(bytes: Uint8Array): string {
-  // TextDecoder is not in our strict subset; decode UTF-8 manually.
+  // TextDecoder is not in our strict subset; decode UTF-8 manually with strict
+  // bounds and sequence validation.
   let out = '';
   let i = 0;
   while (i < bytes.length) {
@@ -209,26 +214,57 @@ function utf8Decode(bytes: Uint8Array): string {
     if (b < 0x80) {
       out += String.fromCharCode(b);
       i += 1;
-    } else if (b < 0xe0) {
-      out += String.fromCharCode(((b & 0x1f) << 6) | (bytes[i + 1] & 0x3f));
+    } else if (b >= 0xc2 && b <= 0xdf) {
+      if (i + 1 >= bytes.length) {
+        throw new Error('truncated utf-8 sequence');
+      }
+      const b1 = bytes[i + 1];
+      if ((b1 & 0xc0) !== 0x80) {
+        throw new Error('invalid utf-8 continuation byte');
+      }
+      out += String.fromCharCode(((b & 0x1f) << 6) | (b1 & 0x3f));
       i += 2;
-    } else if (b < 0xf0) {
-      out += String.fromCharCode(
-        ((b & 0x0f) << 12) | ((bytes[i + 1] & 0x3f) << 6) | (bytes[i + 2] & 0x3f),
-      );
+    } else if (b >= 0xe0 && b <= 0xef) {
+      if (i + 2 >= bytes.length) {
+        throw new Error('truncated utf-8 sequence');
+      }
+      const b1 = bytes[i + 1];
+      const b2 = bytes[i + 2];
+      if ((b1 & 0xc0) !== 0x80 || (b2 & 0xc0) !== 0x80) {
+        throw new Error('invalid utf-8 continuation byte');
+      }
+      const cp = ((b & 0x0f) << 12) | ((b1 & 0x3f) << 6) | (b2 & 0x3f);
+      if (cp < 0x800 || (cp >= 0xd800 && cp <= 0xdfff)) {
+        throw new Error('invalid utf-8 code point');
+      }
+      out += String.fromCharCode(cp);
       i += 3;
-    } else {
+    } else if (b >= 0xf0 && b <= 0xf4) {
+      if (i + 3 >= bytes.length) {
+        throw new Error('truncated utf-8 sequence');
+      }
+      const b1 = bytes[i + 1];
+      const b2 = bytes[i + 2];
+      const b3 = bytes[i + 3];
+      if ((b1 & 0xc0) !== 0x80 || (b2 & 0xc0) !== 0x80 || (b3 & 0xc0) !== 0x80) {
+        throw new Error('invalid utf-8 continuation byte');
+      }
       const cp =
         ((b & 0x07) << 18) |
-        ((bytes[i + 1] & 0x3f) << 12) |
-        ((bytes[i + 2] & 0x3f) << 6) |
-        (bytes[i + 3] & 0x3f);
+        ((b1 & 0x3f) << 12) |
+        ((b2 & 0x3f) << 6) |
+        (b3 & 0x3f);
+      if (cp < 0x10000 || cp > 0x10ffff) {
+        throw new Error('invalid utf-8 code point');
+      }
       const offset = cp - 0x10000;
       out += String.fromCharCode(
         0xd800 + (offset >> 10),
         0xdc00 + (offset & 0x3ff),
       );
       i += 4;
+    } else {
+      throw new Error('invalid utf-8 lead byte');
     }
   }
   return out;

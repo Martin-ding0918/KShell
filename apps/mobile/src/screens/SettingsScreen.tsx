@@ -1,7 +1,6 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {
   BackHandler,
-  Clipboard,
   Modal,
   ScrollView,
   StyleSheet,
@@ -32,7 +31,7 @@ import {MarkdownText} from '../components/MarkdownText';
 import {PageHeader} from '../components/PageHeader';
 import {LegalDoc} from '../legal';
 import {AppPrefs, loadPrefs, notifications} from '../notifications';
-import {privacyWindow} from '../privacyWindow';
+import {copyText, privacyWindow} from '../privacyWindow';
 import {
   queryDownloads,
   shareTextFile,
@@ -130,6 +129,8 @@ export function SettingsScreen({
   const [restoreBlob, setRestoreBlob] = useState('');
   const [restorePass, setRestorePass] = useState('');
   const [backupBlob, setBackupBlob] = useState<string | null>(null);
+  const [backupCopied, setBackupCopied] = useState(false);
+  const [backupBusy, setBackupBusy] = useState<'export' | 'restore' | null>(null);
   const [restoreResult, setRestoreResult] = useState<string | null>(null);
   const [webClearArm, setWebClearArm] = useState(false);
   const [webClearResult, setWebClearResult] = useState<string | null>(null);
@@ -137,10 +138,14 @@ export function SettingsScreen({
   const [now, setNow] = useState(Date.now);
   const [verifying, setVerifying] = useState(false);
   const verifyInFlight = useRef(false);
+  const backupInFlight = useRef(false);
+  const backupCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const biometricInFlight = useRef(false);
   const mountedRef = useRef(true);
   const unlockedRef = useRef(unlocked);
   unlockedRef.current = unlocked;
+  const lockRef = useRef(lock);
+  lockRef.current = lock;
   const verifyRemaining = Math.max(0, Math.ceil((attempts.retryAt - now) / 1000));
   const verifyCoolingDown = verifyRemaining > 0;
 
@@ -148,6 +153,10 @@ export function SettingsScreen({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      if (backupCopyTimerRef.current != null) {
+        clearTimeout(backupCopyTimerRef.current);
+        backupCopyTimerRef.current = null;
+      }
     };
   }, []);
 
@@ -174,6 +183,8 @@ export function SettingsScreen({
     if (!unlocked) {
       setSubPanel(null);
       setBackupBlob(null);
+      setBackupCopied(false);
+      setBackupBusy(null);
       setBackupMode(null);
       setBackupPass('');
       setBackupPass2('');
@@ -184,6 +195,10 @@ export function SettingsScreen({
       setOpenDoc(null);
       setNotesRelease(null);
       setError(null);
+      if (backupCopyTimerRef.current != null) {
+        clearTimeout(backupCopyTimerRef.current);
+        backupCopyTimerRef.current = null;
+      }
     }
   }, [unlocked]);
 
@@ -255,8 +270,9 @@ export function SettingsScreen({
     }
     verifyInFlight.current = true;
     setVerifying(true);
-    verifySecretAsync(secret, kind, lock)
+    verifySecretAsync(secret, kind, lockRef.current)
       .then(ok => {
+        if (!mountedRef.current || !unlockedRef.current) return;
         if (ok) {
           clearLockAttempts();
           setAttempts({failures: 0, retryAt: 0});
@@ -274,10 +290,16 @@ export function SettingsScreen({
           setError('验证失败');
         }
       })
-      .catch(() => setError('验证暂不可用，请重试'))
+      .catch(() => {
+        if (mountedRef.current && unlockedRef.current) {
+          setError('验证暂不可用，请重试');
+        }
+      })
       .finally(() => {
         verifyInFlight.current = false;
-        setVerifying(false);
+        if (mountedRef.current) {
+          setVerifying(false);
+        }
       });
   };
 
@@ -285,23 +307,33 @@ export function SettingsScreen({
     secureRandomBytes(16)
       .then(salt => buildLockVerifier(secret, salt))
       .then(verifier => {
-        onSaveLock(installVerifier(lock, 'pattern', verifier));
+        if (!mountedRef.current || !unlockedRef.current) return;
+        onSaveLock(installVerifier(lockRef.current, 'pattern', verifier));
         setStep({kind: 'idle'});
         setError(null);
       })
-      .catch(() => setError('保存失败：无法生成安全随机数或计算哈希，请重试'));
+      .catch(() => {
+        if (mountedRef.current && unlockedRef.current) {
+          setError('保存失败：无法生成安全随机数或计算哈希，请重试');
+        }
+      });
   };
 
   const finishPasswordSet = (secret: string) => {
     secureRandomBytes(16)
       .then(salt => buildLockVerifier(secret, salt))
       .then(verifier => {
-        onSaveLock(installVerifier(lock, 'password', verifier));
+        if (!mountedRef.current || !unlockedRef.current) return;
+        onSaveLock(installVerifier(lockRef.current, 'password', verifier));
         setStep({kind: 'idle'});
         setError(null);
         setPasswordValue('');
       })
-      .catch(() => setError('保存失败：无法生成安全随机数或计算哈希，请重试'));
+      .catch(() => {
+        if (mountedRef.current && unlockedRef.current) {
+          setError('保存失败：无法生成安全随机数或计算哈希，请重试');
+        }
+      });
   };
 
   const submitPasswordSet = () => {
@@ -326,6 +358,7 @@ export function SettingsScreen({
   // ---------- backup handlers ----------
 
   const doExportBackup = async () => {
+    if (backupInFlight.current) return;
     setError(null);
     if (backupPass.length < 12) {
       setError('备份口令至少 12 位');
@@ -345,23 +378,33 @@ export function SettingsScreen({
       exportedAt: Date.now(),
       machines,
     });
+    backupInFlight.current = true;
+    setBackupBusy('export');
     try {
       const blob = await encryptBackupAsync(payload, backupPass, await secureRandomBytes(16));
       if (!mountedRef.current || !unlockedRef.current) return;
+      setBackupCopied(false);
       setBackupBlob(blob);
+      setBackupPass('');
+      setBackupPass2('');
     } catch {
       if (mountedRef.current && unlockedRef.current) {
         setError('备份失败：无法生成加密数据，请重试');
       }
-      return;
+    } finally {
+      backupInFlight.current = false;
+      if (mountedRef.current) {
+        setBackupBusy(null);
+      }
     }
-    setBackupPass('');
-    setBackupPass2('');
   };
 
   const doRestoreBackup = async () => {
+    if (backupInFlight.current) return;
     setError(null);
     setRestoreResult(null);
+    backupInFlight.current = true;
+    setBackupBusy('restore');
     let json: string | null;
     try {
       json = await decryptBackupAsync(restoreBlob.trim(), restorePass);
@@ -369,28 +412,39 @@ export function SettingsScreen({
       if (mountedRef.current && unlockedRef.current) {
         setError('解密失败：口令不对，或备份内容损坏');
       }
+      backupInFlight.current = false;
+      if (mountedRef.current) {
+        setBackupBusy(null);
+      }
       return;
     }
-    if (!mountedRef.current || !unlockedRef.current) return;
-    if (json == null) {
-      setError('解密失败：口令不对，或备份内容损坏');
-      return;
-    }
-    let parsed: {format?: unknown; machines?: unknown};
     try {
-      parsed = JSON.parse(json);
-    } catch {
-      setError('备份内容无效');
-      return;
+      if (!mountedRef.current || !unlockedRef.current) return;
+      if (json == null) {
+        setError('解密失败：口令不对，或备份内容损坏');
+        return;
+      }
+      let parsed: {format?: unknown; machines?: unknown};
+      try {
+        parsed = JSON.parse(json);
+      } catch {
+        setError('备份内容无效');
+        return;
+      }
+      if (parsed.format !== 'zshell-machines' || !Array.isArray(parsed.machines)) {
+        setError('这不是有效的配对备份');
+        return;
+      }
+      const r = onImportMachines(parsed.machines);
+      setRestoreResult(`恢复完成：新增 ${r.added} 台，更新凭据 ${r.updated} 台`);
+      setRestoreBlob('');
+      setRestorePass('');
+    } finally {
+      backupInFlight.current = false;
+      if (mountedRef.current) {
+        setBackupBusy(null);
+      }
     }
-    if (parsed.format !== 'zshell-machines' || !Array.isArray(parsed.machines)) {
-      setError('这不是有效的配对备份');
-      return;
-    }
-    const r = onImportMachines(parsed.machines);
-    setRestoreResult(`恢复完成：新增 ${r.added} 台，更新凭据 ${r.updated} 台`);
-    setRestoreBlob('');
-    setRestorePass('');
   };
 
   // ---------- update flow ----------
@@ -638,6 +692,7 @@ export function SettingsScreen({
         {subPanel === 'lock' ? (
           <LockSettingsPanel
             lock={lock}
+            lockRef={lockRef}
             enabledNames={enabledNames}
             onlyBiometric={onlyBiometric}
             biometricAvailable={biometricAvailable}
@@ -677,6 +732,7 @@ export function SettingsScreen({
           <BackupSettingsPanel
             lock={lock}
             backupMode={backupMode}
+            backupBusy={backupBusy}
             setBackupMode={setBackupMode}
             backupPass={backupPass}
             setBackupPass={setBackupPass}
@@ -749,10 +805,20 @@ export function SettingsScreen({
                 style={styles.modalButton}
                 onPress={() => {
                   if (backupBlob != null) {
-                    Clipboard.setString(backupBlob);
+                    copyText(backupBlob, true);
+                    setBackupCopied(true);
+                    if (backupCopyTimerRef.current != null) {
+                      clearTimeout(backupCopyTimerRef.current);
+                    }
+                    backupCopyTimerRef.current = setTimeout(() => {
+                      backupCopyTimerRef.current = null;
+                      if (mountedRef.current) setBackupCopied(false);
+                    }, 2000);
                   }
                 }}>
-                <Text style={styles.modalButtonText}>复制文本</Text>
+                <Text style={styles.modalButtonText}>
+                  {backupCopied ? '已复制' : '复制文本'}
+                </Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.modalButton}

@@ -1,6 +1,5 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {
-  Clipboard,
   ScrollView,
   StyleSheet,
   Text,
@@ -10,6 +9,7 @@ import {
 import {DiagEvent} from '@zshell/core-shell';
 import {PageHeader} from '../components/PageHeader';
 import {clearDiag, diag} from '../diagnostics';
+import {copyText} from '../privacyWindow';
 import {makeStyles, radius, useTheme} from '../theme';
 
 /** Human labels for diagnostic event types (raw type shown when unmapped). */
@@ -55,15 +55,28 @@ export function DiagnosticsScreen({onBack}: {onBack: () => void}) {
   const styles = useStyles();
   const [events, setEvents] = useState<DiagEvent[]>([]);
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     setEvents(diag().recent());
+    return () => {
+      if (copyTimerRef.current != null) {
+        clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
   }, []);
 
   const copyAll = () => {
-    Clipboard.setString(JSON.stringify(events));
+    copyText(JSON.stringify(events), false);
     setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    if (copyTimerRef.current != null) {
+      clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = setTimeout(() => {
+      copyTimerRef.current = null;
+      setCopied(false);
+    }, 2000);
   };
 
   return (

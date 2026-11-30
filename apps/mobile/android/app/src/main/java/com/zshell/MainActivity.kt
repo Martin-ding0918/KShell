@@ -175,7 +175,13 @@ class MainActivity : ReactActivity() {
   override fun onPause() {
     super.onPause()
     val inMultiWindow = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInMultiWindowMode
-    if ((recentsMaskEnabled(this) || sensitiveContentVisible) && !inMultiWindow) {
+    // On API 36+, setRecentsScreenshotEnabled handles recents masking natively
+    // and FLAG_SECURE protects sensitive screens, so hiding decorView on pause
+    // is unnecessary and would blank the background behind system dialogs
+    // (BiometricPrompt, permission prompts, share sheets).
+    if (Build.VERSION.SDK_INT < 36 &&
+        (recentsMaskEnabled(this) || sensitiveContentVisible) &&
+        !inMultiWindow) {
       window.decorView.visibility = android.view.View.INVISIBLE
     }
   }

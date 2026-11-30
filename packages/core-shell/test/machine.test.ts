@@ -293,6 +293,14 @@ describe('MachineRegistry', () => {
     expect(added.record.id).toBe('m6');
     expect(added.record.sortOrder).toBe(11);
 
+    // Mutating returned credentials must not corrupt internal registry state.
+    const fetched = restored.get('m6')!;
+    fetched.credentials.sid = 'mutated';
+    expect(restored.get('m6')!.credentials.sid).toBe('sid-next');
+    const sortedCopy = restored.sorted();
+    sortedCopy[0].credentials.origin = 'https://evil.example';
+    expect(restored.toJSON().machines[0].credentials.origin).not.toBe('https://evil.example');
+
     // Overflowing machine id / fractional sortOrder must not corrupt counters to Infinity/NaN.
     const overflow = JSON.stringify({
       version: 1,

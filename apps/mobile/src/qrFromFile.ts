@@ -38,8 +38,13 @@ export function decodeQrFromBase64(b64: string): string | null {
   return code != null ? code.data : null;
 }
 
+export type PickQrResult =
+  | {status: 'cancelled'}
+  | {status: 'not-found'}
+  | {status: 'ok'; value: string};
+
 /** Open the system photo picker and try to decode a QR from the chosen image. */
-export async function pickAndDecodeQr(): Promise<string | null> {
+export async function pickAndDecodeQr(): Promise<PickQrResult> {
   const res = await launchImageLibrary({
     mediaType: 'photo',
     includeBase64: true,
@@ -47,10 +52,12 @@ export async function pickAndDecodeQr(): Promise<string | null> {
     maxWidth: 1600,
     maxHeight: 1600,
   });
+  if (res.didCancel) return {status: 'cancelled'};
   if (res.errorCode) throw new Error('无法读取所选图片');
   const asset = res.assets?.[0];
   if (asset?.base64 == null) {
-    return null;
+    return {status: 'not-found'};
   }
-  return decodeQrFromBase64(asset.base64);
+  const decoded = decodeQrFromBase64(asset.base64);
+  return decoded != null ? {status: 'ok', value: decoded} : {status: 'not-found'};
 }

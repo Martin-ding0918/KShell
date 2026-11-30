@@ -4,6 +4,7 @@ interface ZShellPrivacyWindowModule {
   getRecentsMaskEnabled(): Promise<boolean>;
   setRecentsMaskEnabled(enabled: boolean): void;
   setSensitiveContentVisible?(sensitive: boolean): void;
+  copyToClipboard?(text: string, sensitive: boolean): Promise<void>;
 }
 
 /**
@@ -14,3 +15,8 @@ interface ZShellPrivacyWindowModule {
  */
 export const privacyWindow =
   NativeModules.ZShellPrivacyWindow as ZShellPrivacyWindowModule | undefined;
+
+/** Copy text via native ClipboardManager (marks sensitive on Android 13+). */
+export function copyText(text: string, sensitive = false): void {
+  privacyWindow?.copyToClipboard?.(text, sensitive).catch(() => {});
+}

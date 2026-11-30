@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -174,15 +174,6 @@ jobs:
           fi
           echo "Certificate OK"
 
-      - name: Upload release APK artifact
-        if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@v6
-        with:
-          name: kshell-arm64-release-apk
-          path: |
-            apps/mobile/android/app/build/outputs/apk/public/release/KShell-*-arm64-v8a-publicRelease.apk
-          if-no-files-found: error
-
       - name: Compute SHA-256 and stage release assets
         if: github.event_name != 'pull_request'
         run: |
@@ -193,6 +184,16 @@ jobs:
           echo "== staged =="
           ls -lh dist/
           cat dist/*.sha256
+
+      - name: Upload release APK artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v6
+        with:
+          name: kshell-arm64-release-apk
+          path: |
+            dist/KShell-*-arm64-v8a-publicRelease.apk
+            dist/KShell-*-arm64-v8a-publicRelease.apk.sha256
+          if-no-files-found: error
 
       - name: Check Telegram configuration
         if: github.event_name != 'pull_request'
@@ -268,31 +269,6 @@ jobs:
             echo "source=placeholder" >> "$GITHUB_OUTPUT"
           fi
 
-          # 3) Telegram 单条消息上限 4096 字符，留出标题/大小/SHA 的空间
-          if [ "$(wc -c < "$OUT")" -gt 2600 ]; then
-            head -c 2500 "$OUT" > "$OUT.cut"
-            printf '\n…（摘要过长，完整内容见 CHANGELOG 或 Release 说明）\n' >> "$OUT.cut"
-            mv "$OUT.cut" "$OUT"
-          fi
-
-          # 文本版（日志/备用）与 HTML 版（实际发送）。
-          # Telegram HTML 模式只要求转义 & < >；CHANGELOG 里的 ** ` ( ) 都是安全的。
-          # 同时把 Markdown 的 **粗体** 转成 <b>，让它真的显示为粗体而不是字面星号。
-          {
-            echo "text<<TGEOF"
-            cat "$OUT"
-            echo "TGEOF"
-          } >> "$GITHUB_OUTPUT"
-
-          {
-            echo "html<<THEOF"
-            sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' "$OUT" \
-              | sed -E 's/\*\*([^*]+)\*\*/<b>\1<\/b>/g' \
-              | sed -E 's/`([^`]+)`/<code>\1<\/code>/g' \
-              | sed -E 's/^#{1,6}[[:space:]]+(.*)$/<b>\1<\/b>/'
-            echo "THEOF"
-          } >> "$GITHUB_OUTPUT"
-
           echo "== summary =="
           cat "$OUT"
 
@@ -301,8 +277,9 @@ jobs:
       # 为什么不用 appleboy/telegram-action：它底层 drone-telegram 的 document
       # 分支只调 NewDocument 并设 MessageThreadID，从不设置 Caption / ParseMode，
       # 没法实现「文件 + 说明」，只能拆成两条消息。
-      # 这里直接调 Telegram Bot API 的 sendDocument，caption 上限 1024 字符
-      # （解析后计）；超长则自动降级为「文件 + 单独一条摘要」。
+      # 这里通过 scripts/format-telegram-notice.mjs 按解析后字符数（而非原始字节数）
+      # 安全转义 HTML 并判断：<= 1000 字符直接作为 sendDocument caption，超长则自动
+      # 降级为「文件 + 单独一条摘要（<= 3900 字符，按 Unicode 码点安全截断）」。
       - name: Send APK with caption to Telegram
         if: github.event_name != 'pull_request' && steps.tgcheck.outputs.enabled == 'true'
         env:
@@ -313,22 +290,14 @@ jobs:
           APK_NAME: ${{ steps.tgapk.outputs.name }}
           APK_SIZE: ${{ steps.tgapk.outputs.size }}
           APK_SHA: ${{ steps.tgapk.outputs.sha256 }}
-          SUMMARY: ${{ steps.changelog.outputs.html }}
         run: |
           CAP="$RUNNER_TEMP/caption.html"
-          {
-            printf '<b>KShell v%s 构建完成</b>\n\n' "$VER"
-            printf '<code>%s</code>\n' "$APK_NAME"
-            printf '大小 %s\n' "$APK_SIZE"
-            printf 'SHA-256 <code>%s</code>\n\n' "$APK_SHA"
-            printf '<b>更新内容</b>\n'
-            printf '%s\n' "$SUMMARY"
-          } > "$CAP"
+          MODE_FILE="$RUNNER_TEMP/telegram-mode.txt"
+          node scripts/format-telegram-notice.mjs "$RUNNER_TEMP/telegram-changelog.txt" "$CAP" "$MODE_FILE"
+          MODE=$(tr -d '\r\n' < "$MODE_FILE")
 
-          LEN=$(wc -c < "$CAP")
-          echo "caption size: $LEN bytes"
-          if [ "$LEN" -gt 3800 ]; then
-            echo "::warning::Caption too long (${LEN}B), sending file without caption"
+          if [ "$MODE" = "split" ]; then
+            echo "::notice::Caption exceeds Telegram 1024-char limit, sending file + separate message"
             curl -sS --fail-with-body \
               -F "chat_id=$TG_TO" \
               -F "document=@$APK_PATH" \
@@ -352,8 +321,26 @@ jobs:
             echo "sent as single message with caption"
           fi
 
+  release:
+    needs: build
+    if: github.event_name != 'pull_request' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Download release APK artifact
+        uses: actions/download-artifact@v6
+        with:
+          name: kshell-arm64-release-apk
+          path: dist
+
       - name: Publish GitHub Release on version tag
-        if: github.event_name != 'pull_request' && startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

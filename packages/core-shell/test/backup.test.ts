@@ -87,6 +87,17 @@ describe('backup encryption', () => {
     expect(a.split('.')[3]).not.toBe(b.split('.')[3]);
     expect(decryptBackupWithKeys(b, keys2)).toBe(json);
   });
+
+  it('writes custom valid iteration counts into the ZSBK2 header and rejects invalid ones', () => {
+    const customIters = 700_000;
+    const customKeys = keysFor(SALT, customIters);
+    const customBlob = encryptBackupWithKeys('{"ok":true}', customKeys, SALT, customIters);
+    expect(customBlob.startsWith('ZSBK2.700000.')).toBe(true);
+    expect(parseBackupBlob(customBlob)?.iterations).toBe(customIters);
+    expect(decryptBackupWithKeys(customBlob, customKeys)).toBe('{"ok":true}');
+    expect(() => encryptBackupWithKeys('{"ok":true}', keys, SALT, 100)).toThrow('invalid iterations');
+    expect(() => encryptBackupWithKeys('{"ok":true}', keys, SALT, 1_000_001)).toThrow('invalid iterations');
+  });
 });
 
 describe('DiagnosticsLog', () => {

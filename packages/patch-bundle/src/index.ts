@@ -133,6 +133,13 @@ export const WS_OBSERVER_PATCH_SOURCE = String.raw`(function () {
     }
     var openSockets = [];
     var primaryWs = null;
+    function socketKey(u) {
+      return u
+        .replace(/([?&])t=\d+(?=&|$)/g, '$1')
+        .replace(/&&+/g, '&')
+        .replace(/\?&/, '?')
+        .replace(/[?&]+$/, '');
+    }
     function addOpen(ws) {
       if (openSockets.indexOf(ws) === -1) { openSockets.push(ws); }
     }
@@ -156,6 +163,7 @@ export const WS_OBSERVER_PATCH_SOURCE = String.raw`(function () {
           /^wss?:\/\/code-rc\.kimi\.(com|ai)\//i.test(urlStr) ||
           /^wss?:\/\/(zcode\.z\.ai|zcode\.chatglm\.site)\//i.test(urlStr));
       if (isRelay) {
+        ws.__zshellKey = socketKey(urlStr);
         if (openSockets.length === 0) {
           post('ws-open', {});
         }
@@ -169,6 +177,20 @@ export const WS_OBSERVER_PATCH_SOURCE = String.raw`(function () {
           removeOpen(ws);
           var wasPrimary = (primaryWs === ws);
           if (wasPrimary) { primaryWs = null; }
+          if (wasPrimary && !ws.__zshellSuperseded && openSockets.length > 0) {
+            var replacement = null;
+            for (var i = openSockets.length - 1; i >= 0; i--) {
+              if (openSockets[i].__zshellKey === ws.__zshellKey) {
+                replacement = openSockets[i];
+                break;
+              }
+            }
+            if (replacement) {
+              primaryWs = replacement;
+              post('ws-connected', {});
+              return;
+            }
+          }
           if ((wasPrimary && openSockets.length === 0) ||
               (wasPrimary && openSockets.length > 0 && !ws.__zshellSuperseded) ||
               (!wasPrimary && primaryWs === null && openSockets.length === 0)) {
@@ -199,7 +221,7 @@ export const WS_OBSERVER_PATCH_SOURCE = String.raw`(function () {
       WrappedWS.CLOSED = NativeWS.CLOSED;
     } catch (e) { /* constants are best-effort */ }
     window.WebSocket = WrappedWS;
-    window[FLAG] = 'ws-observer:v5';
+    window[FLAG] = 'ws-observer:v6';
     window.addEventListener('online', function () { post('network-online', {}); });
     window.addEventListener('offline', function () { post('network-offline', {}); });
   } catch (e) { /* patches must never break the page */ }

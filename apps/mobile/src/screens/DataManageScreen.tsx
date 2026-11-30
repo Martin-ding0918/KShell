@@ -41,7 +41,6 @@ export function DataManageScreen({machines, lock, onBack, onSignOutWebLogin}: Da
   const {colors, font} = useTheme();
   const styles = useStyles();
   const [categories, setCategories] = useState<Category[] | null>(null);
-  const [downloadsBytes, setDownloadsBytes] = useState(0);
   // Two-tap armed clears, mirroring 网页登录状态 in settings.
   const [armClearDownloads, setArmClearDownloads] = useState(false);
   const [armClearWeb, setArmClearWeb] = useState(false);
@@ -62,7 +61,6 @@ export function DataManageScreen({machines, lock, onBack, onSignOutWebLogin}: Da
     const prefsBytes =
       (secureStore.getString(STORAGE_KEYS.prefs) ?? '').length +
       (secureStore.getString(STORAGE_KEYS.legal) ?? '').length;
-    setDownloadsBytes(downloadsTotal);
     setCategories([
       {
         key: 'machines',

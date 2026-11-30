@@ -163,7 +163,7 @@ export function hexToBytes(hex: string): Uint8Array {
   const clean = hex.trim();
   const out = new Uint8Array(clean.length >> 1);
   for (let i = 0; i < out.length; i++) {
-    out[i] = parseInt(clean.substr(i * 2, 2), 16);
+    out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
   }
   return out;
 }

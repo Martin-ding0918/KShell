@@ -688,3 +688,165 @@ test('ConsoleScreen surfaces Kimi topbar fallback, opens machine switcher, and s
     AppState.currentState = prevAppState;
   }
 });
+
+test('ConsoleScreen intercepts hardware back for auth overlay and dismisses cover on external SSO load', async () => {
+  const {AppState} = require('react-native');
+  const {WebView} = require('react-native-webview');
+  const {ConsoleScreen} = require('../src/screens/ConsoleScreen');
+  const prevAppState = AppState.currentState;
+  AppState.currentState = 'active';
+  let backHandler: (() => boolean) | null = null;
+
+  const machine = {
+    id: 'm1',
+    name: 'ZCode Desk',
+    credentials: {
+      kind: 'zcode' as const,
+      sid: 'sid-1',
+      hash: '',
+      origin: 'https://zcode.z.ai',
+      mid: null,
+      deviceName: null,
+      appVersion: '3.14.4',
+      issuedAt: null,
+    },
+    favorite: false,
+    sortOrder: 1,
+    createdAt: 1,
+    lastUsedAt: null,
+  };
+
+  let renderer!: ReturnType<typeof ReactTestRenderer.create>;
+  await ReactTestRenderer.act(async () => {
+    renderer = ReactTestRenderer.create(
+      <ThemeProvider scheme="dark">
+        <ConsoleScreen
+          machine={machine}
+          foreground={true}
+          onBack={() => {}}
+          registerBackHandler={fn => {
+            backHandler = fn;
+          }}
+          onOpenDownloads={() => {}}
+        />
+      </ThemeProvider>,
+    );
+  });
+
+  try {
+    const mainWebView = renderer.root.findAllByType(WebView)[0];
+    // Cover is visible before first paint.
+    expect(
+      renderer.root.findAllByType(Text).some(t => t.props.children === '正在加载控制台'),
+    ).toBe(true);
+
+    // Navigating to an external SSO login host where the native bridge is disabled
+    // must dismiss the loading cover once loading finishes.
+    await ReactTestRenderer.act(async () => {
+      mainWebView.props.onNavigationStateChange({
+        url: 'https://chatglm.cn/login',
+        canGoBack: false,
+        loading: false,
+      });
+    });
+    expect(
+      renderer.root.findAllByType(Text).some(t => t.props.children === '正在加载控制台'),
+    ).toBe(false);
+
+    // Hardware back closes the auth overlay instead of falling through.
+    await ReactTestRenderer.act(async () => {
+      mainWebView.props.onOpenWindow({
+        nativeEvent: {targetUrl: 'https://accounts.google.com/o/oauth2/auth'},
+      });
+    });
+    expect(renderer.root.findAllByType(WebView)).toHaveLength(2);
+    let handled = false;
+    await ReactTestRenderer.act(async () => {
+      handled = backHandler?.() ?? false;
+    });
+    expect(handled).toBe(true);
+    expect(renderer.root.findAllByType(WebView)).toHaveLength(1);
+  } finally {
+    await ReactTestRenderer.act(async () => renderer.unmount());
+    AppState.currentState = prevAppState;
+  }
+});
+
+test('SettingsScreen ignores async lock verification completion if app locks in flight', async () => {
+  const salt = new Uint8Array(16).fill(3);
+  const lock = installVerifier(
+    {enabled: false, methods: {biometric: false, pattern: null, password: null}, createdAt: 1},
+    'password',
+    makeVerifier('1234', salt, 100),
+  );
+  let resolveVerify!: (ok: boolean) => void;
+  jest.spyOn(securekdf, 'verifySecretAsync').mockImplementation(
+    () =>
+      new Promise<boolean>(resolve => {
+        resolveVerify = resolve;
+      }),
+  );
+  const onSaveLock = jest.fn();
+
+  const renderSettings = (visible: boolean, unlocked: boolean) => (
+    <ThemeProvider scheme="light">
+      <SettingsScreen
+        visible={visible}
+        unlocked={unlocked}
+        lock={lock}
+        onSaveLock={onSaveLock}
+        machines={[]}
+        onImportMachines={() => ({added: 0, updated: 0})}
+        onSignOutWebLogin={async () => {}}
+        onBack={() => {}}
+        onOpenPermissions={() => {}}
+        onOpenDownloads={() => {}}
+        onOpenDataManage={() => {}}
+        onOpenDiagnostics={() => {}}
+        themeMode="light"
+        onChangeThemeMode={() => {}}
+      />
+    </ThemeProvider>
+  );
+
+  let renderer!: ReturnType<typeof ReactTestRenderer.create>;
+  await ReactTestRenderer.act(async () => {
+    renderer = ReactTestRenderer.create(renderSettings(true, true));
+  });
+
+  try {
+    const textOf = (t: {props: {children?: unknown}}) =>
+      Array.isArray(t.props.children)
+        ? t.props.children.map(String).join('')
+        : String(t.props.children ?? '');
+    const pressText = async (label: string) => {
+      const btn = renderer.root.findAllByType(TouchableOpacity).find(candidate =>
+        candidate.findAllByType(Text).some(t => textOf(t) === label),
+      );
+      if (!btn) throw new Error(`Missing button: ${label}`);
+      await ReactTestRenderer.act(async () => {
+        await btn.props.onPress();
+      });
+    };
+
+    await pressText('应用锁');
+    await pressText('清除');
+    const verifyPass = renderer.root.findAllByProps({placeholder: '当前密码'})[0];
+    await ReactTestRenderer.act(async () => {
+      verifyPass.props.onChangeText('1234');
+    });
+    await pressText('验证');
+
+    // Lock app while PBKDF2 verification is still pending.
+    await ReactTestRenderer.act(async () => {
+      renderer.update(renderSettings(false, false));
+    });
+    await ReactTestRenderer.act(async () => {
+      resolveVerify(true);
+    });
+    expect(onSaveLock).not.toHaveBeenCalled();
+  } finally {
+    await ReactTestRenderer.act(async () => renderer.unmount());
+    jest.restoreAllMocks();
+  }
+});
