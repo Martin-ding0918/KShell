@@ -2,6 +2,10 @@
 
 面向 AI 编码代理与新贡献者的仓库工作指南。先读 [README.md](./README.md) 了解项目定位。
 
+源码、对外文档与当前 Release 的**唯一权威**是 `Martin-ding0918/KShell` 的 `main` 分支；本地 clone 只是工作副本。
+`KShell-public` 是已归档的旧发版载体（仅历史），`KShell-test` 当前是 README 空壳，两者都不作为权威或写入目标。
+详细边界见 [docs/DOCUMENTATION-GOVERNANCE.md](./docs/DOCUMENTATION-GOVERNANCE.md)。
+
 ## 仓库布局
 
 - `packages/core-shell` — **零框架依赖**的纯 TS 核心逻辑（配对解析 / endpoint 选择 / 状态机 / 机器注册表 / 应用锁 / 加密原语）。配 vitest 测试。
@@ -11,6 +15,8 @@
 - `docs/` — 项目文档（架构 / 构建 / 发版 / 合规 + 法律文本）。
 - `CHANGELOG.md` — 更新日志，Release 说明的数据源。
 - `.tmp/` — **私有调研区，永不提交**（已被 .gitignore 排除）。
+- `local/ops/` — **本机运维记录**（接手、构建、真机验证、发版历史），由 `.gitignore` 与 `.zcodeignore` 的 `/local/` 规则忽略，永不提交。
+- `_snapshot-0.0.1.9/` — 上游 `Amwidtf/zshell` 的冻结基线快照（独立 Git 仓库），**只供追溯**：其中 53 处未提交改动已合并进主目录，不再维护、不清理、不提交，并被 `/local/` 同级的忽略规则排除。
 
 ## 常用命令
 

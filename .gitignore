@@ -46,3 +46,7 @@ local.properties
 signing-credential.*
 *.keystore
 !apps/mobile/android/app/debug.keystore
+
+# Local operations and frozen upstream snapshot — never commit
+/local/
+/_snapshot-0.0.1.9/
