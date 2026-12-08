@@ -88,6 +88,10 @@ cd apps/mobile/android
 | [docs/build.md](./docs/build.md) | 构建指南与已知坑 |
 | [docs/release.md](./docs/release.md) | 发版流程 |
 | [docs/compliance.md](./docs/compliance.md) | 合规实现 |
+| [docs/DOCUMENTATION-GOVERNANCE.md](./docs/DOCUMENTATION-GOVERNANCE.md) | 文档治理与本地文件边界 |
+
+源码和当前 Release 以本 fork 主仓库 `Martin-ding0918/KShell` 的 `main` 为准；本地 clone 只是工作副本。
+`KShell-public` 仅为归档的旧发版渠道，`KShell-test` 当前为空壳，两者都不作为源码权威。
 
 ## 开发方式
 
