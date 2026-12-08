@@ -28,6 +28,10 @@ logs/
 .DS_Store
 Thumbs.db
 
+# Local operations and frozen upstream snapshot — never commit
+/local/
+/_snapshot-0.0.1.9/
+
 # ===== ↑ 以上同步自 .gitignore（「从 .gitignore 同步」只重写以上部分）=====
 .git/
 .hg/
