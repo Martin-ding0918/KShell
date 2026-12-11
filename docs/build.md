@@ -6,7 +6,7 @@
 |---|---|---|
 | Node | ≥ 22（推荐 24） | npm 12 需要 Node ≥ 22（`engines` 已声明） |
 | npm | ≥ 12 | `patchedDependencies` 需要（Node 20 自带的 npm 10 不支持） |
-| JDK | 17–21 | gradle-plugin 子工程 toolchain 17；本机由 `D:\android-build\jdk17.0.21_0` 经 `JAVA_HOME` 提供 |
+| JDK | 17–21 | gradle-plugin 子工程 toolchain 17；由本机 JDK 经 `JAVA_HOME` 提供 |
 | Android SDK | API 36 + Build-Tools 36.0.0 | NDK 27.1（缺失时自动下载） |
 
 ## 常用命令
@@ -60,7 +60,7 @@ CI 使用同一套变量：`.github/workflows/android.yml` 在 push / tag / 手�
 
    ```powershell
    $serial = '手机序列号'
-   $apk = 'C:\path\to\KShell-debug.apk'
+   $apk = '<构建输出目录>\KShell-debug.apk'
    adb -s $serial reverse tcp:8081 tcp:8081
    adb -s $serial install -r $apk
    adb -s $serial shell am start -n io.github.martinding0918.kshell.debug/com.zshell.MainActivity
@@ -93,8 +93,8 @@ grep foojay node_modules/@react-native/gradle-plugin/settings.gradle.kts   # 应
 **新增原生依赖前评估其 codegen 产物路径长度**；`core.longpaths=true` 只救 git，救不了 ninja。
 
 ### 国内网络
-- 本机工具链与 Gradle 缓存集中在 `D:\android-build\`（`GRADLE_USER_HOME` 固定指向
-  `D:\android-build\gradle`，C 盘 `~/.gradle` 已弃用）；机器相关，不进仓库——
+- 本机工具链与 Gradle 缓存集中在统一的本地目录（`GRADLE_USER_HOME` 固定指向
+  其下的 Gradle 缓存目录，默认用户目录下的 `~/.gradle` 已弃用）；机器相关，不进仓库——
   新机器按本节与仓库 AGENTS.md 的「构建环境备忘（本机）」重建
 - Gradle 分发：`gradle-wrapper.properties` 已用腾讯镜像
 - npm：仓库 lock 文件统一使用官方注册表地址（CI 与贡献者兼容）；
@@ -107,7 +107,7 @@ grep foojay node_modules/@react-native/gradle-plugin/settings.gradle.kts   # 应
 - `adb install` 报 `INSTALL_FAILED_USER_RESTRICTED`：HyperOS 开发者选项的
   「USB 安装」开关未开。开关打开后每次安装仍会在手机上弹确认框，超时自动取消。
 - Git Bash 调 adb 时，远端绝对路径会被 MSYS 转换成
-  `C:/Program Files/Git/...`（如 `/sdcard/x.mp4`）：整条远端命令放进引号
+  `C:/Program Files/Git/sdcard/x.mp4`（即 `/sdcard/x.mp4` 被加上 Git 安装目录前缀）：整条远端命令放进引号
   （`adb shell "screenrecord ... /data/local/tmp/x.mp4"`），个别参数再配
   `MSYS_NO_PATHCONV=1`；给 adb.exe 的**本地**路径用 Windows 形式（adb 不认 `/tmp/...`）。
 - HyperOS 对 shell 用户禁写 `/sdcard`：`screenrecord` 落盘用 `/data/local/tmp/`，

@@ -8,7 +8,7 @@
 `Martin-ding0918/KShell` 的 `main` 分支是**源码、对外文档和当前 Release 的唯一权威**。
 
 - 本地 clone 是工作副本，不是第二权威；本地与 `main` 冲突时以 `main` 为准。
-- `.tmp/`、`local/`、`_snapshot-0.0.1.9/` 之类的本地内容不参与权威判定。
+- 各类本地工作目录（临时调研区、本机运维记录、上游快照副本）不参与权威判定。
 - 判断"最新版本是什么"看 `main` 上的 `CHANGELOG.md` 与 Releases，不看本机记录。
 
 ## 仓库分工
@@ -53,9 +53,7 @@
 
 | 路径 | 性质 |
 |---|---|
-| `local/ops/README-STATUS.md` | 本机运维记录（接手、构建、真机验证、发版历史） |
-| `.tmp/` | 私有调研区 |
-| `_snapshot-0.0.1.9/` | 上游冻结基线快照，只供追溯；其中 53 处改动已合并进主目录，不清理、不维护 |
+| 本地工作目录 | 临时调研、本机运维记录、上游冻结快照副本，均不入库 |
 | `local.properties`、`.env`、`.env.*` | 本机配置与环境变量 |
 | `*.jks`、`*.p12`、`*.keystore`、`signing-credential.*` | 签名材料（CI 走仓库 Secrets） |
 | `node_modules/`、`dist/`、`build/`、`out/` | 依赖与构建产物 |
