@@ -3,7 +3,7 @@
 面向 AI 编码代理与新贡献者的仓库工作指南。先读 [README.md](./README.md) 了解项目定位。
 
 源码、对外文档与当前 Release 的**唯一权威**是 `Martin-ding0918/KShell` 的 `main` 分支；本地 clone 只是工作副本。
-`KShell-public` 是已归档的旧发版载体（仅历史），`KShell-test` 当前是 README 空壳，两者都不作为权威或写入目标。
+`KShell-public` 与 `KShell-test` 两个仓库已删除，均不作为权威或写入目标；其中 `KShell-public` 的相关历史记录可见于本仓库 `CHANGELOG.md`。
 详细边界见 [docs/DOCUMENTATION-GOVERNANCE.md](./docs/DOCUMENTATION-GOVERNANCE.md)。
 
 ## 仓库布局

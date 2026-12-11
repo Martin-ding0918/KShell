@@ -91,7 +91,7 @@ cd apps/mobile/android
 | [docs/DOCUMENTATION-GOVERNANCE.md](./docs/DOCUMENTATION-GOVERNANCE.md) | 文档治理与本地文件边界 |
 
 源码和当前 Release 以本 fork 主仓库 `Martin-ding0918/KShell` 的 `main` 为准；本地 clone 只是工作副本。
-`KShell-public` 仅为归档的旧发版渠道，`KShell-test` 当前为空壳，两者都不作为源码权威。
+`KShell-public` 与 `KShell-test` 两个仓库已删除，均不作为源码权威；其中 `KShell-public` 的相关历史记录可见于本仓库 `CHANGELOG.md`。
 
 ## 开发方式
 
