@@ -14,9 +14,7 @@
 - `patches/` — npm `patchedDependencies` 补丁（勿删）。
 - `docs/` — 项目文档（架构 / 构建 / 发版 / 合规 + 法律文本）。
 - `CHANGELOG.md` — 更新日志，Release 说明的数据源。
-- `.tmp/` — **私有调研区，永不提交**（已被 .gitignore 排除）。
-- `local/ops/` — **本机运维记录**（接手、构建、真机验证、发版历史），由 `.gitignore` 与 `.zcodeignore` 的 `/local/` 规则忽略，永不提交。
-- `_snapshot-0.0.1.9/` — 上游 `Amwidtf/zshell` 的冻结基线快照（独立 Git 仓库），**只供追溯**：其中 53 处未提交改动已合并进主目录，不再维护、不清理、不提交，并被 `/local/` 同级的忽略规则排除。
+- 本地工作目录（临时调研区、本机运维记录、上游冻结快照副本）— **不参与权威判定、永不提交**，已由 `.gitignore` 与 `.zcodeignore` 的规则排除。
 
 ## 常用命令
 
@@ -38,18 +36,18 @@ cd apps/mobile && npm start                  # Metro（开发时 JS 热载）
 3. **monorepo 路径**：依赖提升到根 `node_modules`。`apps/mobile/android/settings.gradle`（gradle-plugin 提升路径解析）与 `app/build.gradle` 的 `react{}` 三路径（`../../../../node_modules/...`，相对 android/app 解析）勿改回模板默认。
 4. **npm patch**：`patches/rn-gradle-plugin-drop-foojay.patch` 修复 RN 0.82.1 自带 foojay-resolver 0.5.0 与 Gradle 9 的不兼容。重装依赖后用 `grep foojay node_modules/@react-native/gradle-plugin/settings.gradle.kts` 验证补丁生效（应无结果）。
 5. **新增原生依赖前先评估 Windows 260 字符路径限制**：codegen 源路径长的库会在 `.cxx` 构建报 `Filename longer than 260 characters`，先例：react-native-safe-area-context 已因此移除。
-6. **公开仓库合规**：代码/文档/提交信息中不得出现内部调研路径（`.tmp/...`）、反编译符号名、逆向过程叙述。协议行为用"observed"等中性描述。
+6. **公开仓库合规**：代码/文档/提交信息中不得出现本机实际使用的路径、内部调研目录、反编译符号名、逆向过程叙述；通用占位符（如 `C:\path\to\...`）与标准软件的默认安装路径不在此列。协议行为用"observed"等中性描述。
 7. **凭据红线**：任何日志、剪贴板、遥测不得接触 `credentials.hash`；存储只经 `SecureKvStore` 端口。
 8. **平台能力只经端口**：生物识别、安全存储等通过 `core-shell/ports.ts` 接口 + 应用侧适配器注入，便于替换实现。
 
 ## 构建环境备忘（本机）
 
-- 通用 Android 工具链集中在 `D:\android-build\`：JDK（`jdk17.0.21_0`）、SDK（`sdk/`）、
-  Gradle 缓存（`gradle/`，构建经 `GRADLE_USER_HOME` 固定指向，C 盘 `~/.gradle` 已弃用）、
+- 通用 Android 工具链集中在统一的本地目录（机器相关，不进仓库）：JDK、SDK、
+  Gradle 缓存（构建经 `GRADLE_USER_HOME` 固定指向，默认用户目录下的 `~/.gradle` 已弃用）、
   adb（`platform-tools/`）、gh.exe（`bin/`）；发版入口脚本 `build-release.ps1`
   负责设置 `JAVA_HOME`/`GRADLE_USER_HOME` 并装载签名凭据
 - Gradle 分发已用腾讯镜像（`gradle-wrapper.properties`）
-- Android SDK 路径由构建副本的 `android/local.properties` 指向 `D:/android-build/sdk`（勿提交）
+- Android SDK 路径由构建副本的 `android/local.properties` 指向本机 SDK 目录（勿提交）
 - 构建与测试一律在本地盘构建副本执行，勿在同步目录内安装依赖或跑测试
 
 ## 代码风格
