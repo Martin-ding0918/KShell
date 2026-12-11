@@ -16,10 +16,8 @@
 | 仓库 | 角色 | 是否权威 |
 |---|---|---|
 | `Martin-ding0918/KShell` | 源码、对外文档、当前 Release | 是 |
-| `Martin-ding0918/KShell-public` | 已归档的旧发版载体，仅保留历史 | 否 |
-| `Martin-ding0918/KShell-test` | 当前为 README 空壳 | 否 |
 
-`KShell-public` 的旧 Release 与 `KShell-test` 的历史发布记录只作追溯，不作为发版目标，也不作为源码来源。
+`KShell-public` 与 `KShell-test` 两个仓库已删除，均不作为发版目标或源码来源；其中 `KShell-public` 的相关历史记录可见于本仓库 `CHANGELOG.md`。
 
 ## Fork 与上游边界
 
